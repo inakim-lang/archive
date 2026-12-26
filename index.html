@@ -214,6 +214,7 @@ const CFG={
   auth:'https://login.microsoftonline.com/consumers/oauth2/v2.0',
   scope:'openid offline_access User.Read Files.Read',
   root:'0 작가자료/0 프로그램',
+  allow:['inakim@hanmail.net'],   /* 들어올 수 있는 계정. 여러 개면 쉼표로 추가 */
   files:['DB/data.js','DB/data_서양화.js','DB/data_감정.js','DB/data_경매.js','DB/data_전시.js']
 };
 const REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
@@ -233,7 +234,7 @@ async function login(){
   const ch=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
   SS.set('pkce_v',v);SS.set('pkce_s',st);
   const q=new URLSearchParams({client_id:CFG.clientId,response_type:'code',redirect_uri:REDIRECT,scope:CFG.scope,
-    code_challenge:ch,code_challenge_method:'S256',state:st,response_mode:'query',prompt:'select_account'});
+    code_challenge:ch,code_challenge_method:'S256',state:st,response_mode:'query',prompt:'select_account',login_hint:CFG.allow[0]});
   location.href=CFG.auth+'/authorize?'+q;
 }
 async function tokenReq(body){
@@ -342,6 +343,13 @@ async function start(){
     const me=await graph('/me?select=displayName,userPrincipalName');
     if(!me.ok)throw new Error(me.status===401?'LOGIN':'계정 확인 실패: '+me.status);
     const mj=await me.json();
+    const who=String(mj.userPrincipalName||mj.mail||'').toLowerCase();
+    if(!CFG.allow.map(x=>x.toLowerCase()).includes(who)){
+      LS.del('od_tok');await DB.clear();
+      gate(`<h2>작가자료 열람</h2><p class="err">이 계정(${who.replace(/</g,'&lt;')||'알 수 없음'})은 사용할 수 없습니다.</p><p>허용된 계정으로 다시 로그인해 주세요.</p><button id="gOut">다른 계정으로 로그인</button>`);
+      document.getElementById('gOut').onclick=()=>{location.href=CFG.auth+'/logout?post_logout_redirect_uri='+encodeURIComponent(REDIRECT)};
+      return;
+    }
     await loadData();
     if(!window.ARCHIVE&&!window.ARCHIVE_W&&!(window.ARCHIVE_SETS||[]).length)
       throw new Error('OneDrive의 "0 작가자료/0 프로그램/DB" 폴더에서 data.js, data_서양화.js를 찾지 못했습니다. 로그인한 계정이 자료가 있는 계정인지 확인해 주세요.');
